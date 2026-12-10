@@ -72,6 +72,16 @@ export default defineConfig({
 
 ```
 
+## Without Git
+
+If Git is not installed, the project is not a repository, or there are no commits, the plugin still emits `version.json`: Git fields (`branch`, `hash`, `commitUser`, `commitContent`) default to `unknown` and a single warning is logged. The build is not interrupted. If only some Git commands fail, only the corresponding fields use the default.
+
+To skip Git detection entirely (e.g. in a Git-less CI image):
+
+```ts
+VersionGitPlugin({ git: false })
+```
+
 ## License
 
 [MIT](./LICENSE) License © 2024 [xkloveme](https://github.com/xkloveme)

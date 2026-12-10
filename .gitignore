@@ -9,5 +9,6 @@ lib-cov
 logs
 node_modules
 temp
+.workbuddy
 pnpm-lock.yaml
 package-lock.json

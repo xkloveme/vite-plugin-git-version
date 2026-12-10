@@ -1,12 +1,68 @@
 import { existsSync, promises as fs } from 'fs';
-import { join } from 'path';
-import { execSync } from 'child_process';
+import { spawnSync } from 'child_process';
+import { dirname, join } from 'path';
 import type { Plugin } from 'vite';
 
 export interface Options {
   packageJsonPath?: string;
   field?: string;
   fileName?: string;
+  /** Set to false to skip all Git commands. Default: true */
+  git?: boolean;
+}
+
+interface GitInfo {
+  branch: string;
+  hash: string;
+  commitUser: string;
+  commitContent: string;
+}
+
+const UNKNOWN = 'unknown';
+
+const DEFAULT_GIT_INFO: GitInfo = {
+  branch: UNKNOWN,
+  hash: UNKNOWN,
+  commitUser: UNKNOWN,
+  commitContent: UNKNOWN,
+};
+
+/**
+ * Runs a Git command without a shell. Returns null on any failure
+ * (Git not installed, not a repository, missing commit, etc.).
+ */
+function runGit(args: string[], cwd: string): string | null {
+  try {
+    const result = spawnSync('git', args, { cwd, encoding: 'utf-8' });
+    if (result.error || result.status !== 0)
+      return null;
+    return (result.stdout ?? '').trim();
+  }
+  catch {
+    return null;
+  }
+}
+
+function getGitInfo(cwd: string): GitInfo | null {
+  const branch = runGit(['log', '-1', '--pretty=format:%d'], cwd);
+  if (branch === null)
+    return null;
+
+  const hash = runGit(['log', '-1', '--pretty=format:%H'], cwd) ?? UNKNOWN;
+  const author = runGit(['log', '-1', '--pretty=format:%cn'], cwd) ?? UNKNOWN;
+  const email = runGit(['log', '-1', '--pretty=format:%ce'], cwd) ?? UNKNOWN;
+  const content = runGit(['log', '-3', '--pretty=format:%s'], cwd) ?? UNKNOWN;
+  const commitUser = author === UNKNOWN && email === UNKNOWN
+    ? UNKNOWN
+    : `${author} (${email})`;
+
+  return { branch, hash, commitUser, commitContent: content };
+}
+
+function getNowTime(): string {
+  const date = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
 function vitePluginGitVersion(options: Options = {}): Plugin {
@@ -14,6 +70,7 @@ function vitePluginGitVersion(options: Options = {}): Plugin {
     packageJsonPath = join(process.cwd(), 'package.json'),
     field = 'version',
     fileName = 'version.json',
+    git: useGit = true,
   } = options;
 
   return {
@@ -35,33 +92,24 @@ function vitePluginGitVersion(options: Options = {}): Plugin {
           console.error(`No ${field} field found in package.json`);
           return;
         }
-        const command = 'git log -1 --pretty=format:';
-        const commandContent = 'git log -3 --pretty=format:%s';
-        const branch = execSync(`${command}%d`).toString().trim();
-        const hash = execSync(`${command}%H`).toString().trim();
-        const author = execSync(`${command}%cn`).toString().trim();
-        const email = execSync(`${command}%ce`).toString().trim();
-        const content = execSync(`${commandContent}`).toString().trim();
 
-        // Generate current timestamp
-        const getNowTime = () => {
-          const date = new Date();
-          const year = date.getFullYear();
-          const month = String(date.getMonth() + 1).padStart(2, '0');
-          const day = String(date.getDate()).padStart(2, '0');
-          const hours = String(date.getHours()).padStart(2, '0');
-          const minutes = String(date.getMinutes()).padStart(2, '0');
-          const seconds = String(date.getSeconds()).padStart(2, '0');
-          return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
-        };
+        let gitInfo = DEFAULT_GIT_INFO;
+        if (useGit) {
+          const cwd = dirname(packageJsonPath);
+          const info = getGitInfo(cwd);
+          if (info)
+            gitInfo = info;
+          else
+            console.warn('[vite-plugin-git-version] Git info unavailable (Git not installed, not a repository, or no commits). Generating version.json without Git fields.');
+        }
 
         const jsonStr = {
           name,
           version,
-          branch,
-          hash,
-          commitUser: `${author} (${email})`,
-          commitContent: content,
+          branch: gitInfo.branch,
+          hash: gitInfo.hash,
+          commitUser: gitInfo.commitUser,
+          commitContent: gitInfo.commitContent,
           time: getNowTime(),
         };
 
@@ -70,7 +118,8 @@ function vitePluginGitVersion(options: Options = {}): Plugin {
           source: JSON.stringify(jsonStr, null, 2),
           type: 'asset',
         });
-      } catch (e) {
+      }
+      catch (e) {
         console.error('Error:', e);
         console.error(`Error on loading package.json at ${packageJsonPath}`);
       }

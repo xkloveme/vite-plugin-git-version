@@ -72,6 +72,16 @@ export default defineConfig({
 
 ```
 
+## 无 Git 环境
+
+宿主机未安装 Git、项目不是 Git 仓库或没有提交记录时，插件仍会生成 `version.json`：`branch`、`hash`、`commitUser`、`commitContent` 默认填 `unknown`，并输出一条警告，不会中断构建。若部分 Git 命令失败，仅对应字段使用默认值。
+
+如需完全跳过 Git 检测（例如无 Git 的 CI 镜像）：
+
+```ts
+VersionGitPlugin({ git: false })
+```
+
 ## 许可证
 
 [MIT](./LICENSE) License © 2024 [xkloveme](https://github.com/xkloveme)
